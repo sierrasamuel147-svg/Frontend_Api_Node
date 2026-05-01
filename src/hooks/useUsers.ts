@@ -10,10 +10,7 @@ type SaveResult = {
   message: string;
 };
 
-// Hook personalizado que concentra toda la logica del CRUD.
-// La pantalla solo consume datos y funciones, sin preocuparse por fetch ni estados internos.
 export function useUsers() {
-  // Estados principales de datos, seleccion, carga, guardado y mensajes visuales.
   const [users, setUsers] = useState<User[]>([]);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -21,38 +18,38 @@ export function useUsers() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // useMemo evita ordenar de nuevo la lista en cada render si users no cambio.
-  const sortedUsers = useMemo(
-    () => [...users].sort((a, b) => a.id - b.id),
-    [users],
-  );
+  // Protección para evitar crash si algo raro llega
+  const sortedUsers = useMemo(() => {
+    if (!Array.isArray(users)) return [];
+    return [...users].sort((a, b) => a.id - b.id);
+  }, [users]);
 
-  // useCallback mantiene estable la referencia de loadUsers para usarla en efectos y props.
   const loadUsers = useCallback(async () => {
+    console.log("LOAD USERS RUNNING");
+
     setIsLoading(true);
     setError(null);
 
     try {
       const data = await usersService.getAll();
+
+      console.log("API RESPONSE:", data);
+      console.log("IS ARRAY:", Array.isArray(data));
+
       setUsers(data);
     } catch (caughtError) {
+      console.error("LOAD ERROR:", caughtError);
       setError(getApiErrorMessage(caughtError));
     } finally {
       setIsLoading(false);
     }
   }, []);
 
-  // Carga inicial de usuarios cuando la pagina se monta.
-  // El setTimeout evita una regla estricta del linter de React sobre setState directo en efectos.
+  // Carga inicial limpia (sin setTimeout innecesario)
   useEffect(() => {
-    const timerId = window.setTimeout(() => {
-      void loadUsers();
-    }, 0);
-
-    return () => window.clearTimeout(timerId);
+    loadUsers();
   }, [loadUsers]);
 
-  // Si hay usuario seleccionado se actualiza; si no, se crea uno nuevo.
   async function saveUser(payload: UserPayLoad): Promise<SaveResult> {
     setIsSaving(true);
     setError(null);
@@ -64,21 +61,22 @@ export function useUsers() {
         : await usersService.create(payload);
 
       setUsers((currentUsers) => {
-        // Actualizamos el estado local sin volver a pedir toda la lista a la API.
-        const exists = currentUsers.some((user) => user.id === savedUser.id);
+        const exists = currentUsers.some((u) => u.id === savedUser.id);
 
         if (!exists) {
           return [...currentUsers, savedUser];
         }
 
-        return currentUsers.map((user) =>
-          user.id === savedUser.id ? savedUser : user
+        return currentUsers.map((u) =>
+          u.id === savedUser.id ? savedUser : u
         );
       });
 
       setSelectedUser(null);
       setNotice(
-        selectedUser ? "Usuario actualizado." : "Usuario creado correctamente."
+        selectedUser
+          ? "Usuario actualizado."
+          : "Usuario creado correctamente."
       );
 
       return { ok: true, message: "Guardado correctamente." };
@@ -91,22 +89,22 @@ export function useUsers() {
     }
   }
 
-  // Elimina un usuario despues de confirmar la accion con el usuario.
   async function deleteUser(id: number) {
     const shouldDelete = window.confirm(
       "Estas seguro de que quieres eliminar este usuario?"
     );
 
-    if (!shouldDelete) {
-      return;
-    }
+    if (!shouldDelete) return;
 
     setError(null);
     setNotice(null);
 
     try {
       await usersService.delete(id);
-      setUsers((currentUsers) => currentUsers.filter((user) => user.id !== id));
+
+      setUsers((currentUsers) =>
+        currentUsers.filter((u) => u.id !== id)
+      );
 
       if (selectedUser?.id === id) {
         setSelectedUser(null);
@@ -118,7 +116,6 @@ export function useUsers() {
     }
   }
 
-  // Todo lo retornado aqui queda disponible para la pagina y sus componentes hijos.
   return {
     users: sortedUsers,
     selectedUser,
